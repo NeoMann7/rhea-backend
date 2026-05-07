@@ -1,35 +1,36 @@
+const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const cors = require("cors");
-const sqlite3 = require("sqlite3").verbose();
 const countries = require("world-countries");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-const dbPath = process.env.DB_PATH || path.join(__dirname, "data.db");
-const db = new sqlite3.Database(dbPath);
+const dataPath = process.env.DATA_PATH || path.join(__dirname, "data.json");
 
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
-db.serialize(() => {
-  db.run(`
-    CREATE TABLE IF NOT EXISTS submissions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      country TEXT NOT NULL,
-      institution TEXT NOT NULL,
-      challenge TEXT NOT NULL,
-      youth_role TEXT NOT NULL,
-      youth_solution TEXT NOT NULL,
-      support_needed TEXT NOT NULL,
-      one_word TEXT NOT NULL,
-      latitude REAL NOT NULL,
-      longitude REAL NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-});
+function ensureDataFile() {
+  if (fs.existsSync(dataPath)) return;
+  const initial = { lastId: 0, submissions: [] };
+  fs.writeFileSync(dataPath, JSON.stringify(initial, null, 2), "utf8");
+}
+
+function readStore() {
+  ensureDataFile();
+  const raw = fs.readFileSync(dataPath, "utf8");
+  const parsed = JSON.parse(raw || "{}");
+  return {
+    lastId: Number(parsed.lastId || 0),
+    submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+  };
+}
+
+function writeStore(store) {
+  fs.writeFileSync(dataPath, JSON.stringify(store, null, 2), "utf8");
+}
 
 function normalizeText(value) {
   return String(value || "").trim();
@@ -105,21 +106,15 @@ function validatePayload(body) {
 }
 
 app.get("/api/submissions", (_req, res) => {
-  db.all(
-    `
-    SELECT id, country, institution, challenge, youth_role AS youthRole,
-           youth_solution AS youthSolution, support_needed AS supportNeeded,
-           one_word AS oneWord, latitude, longitude, created_at AS createdAt
-    FROM submissions
-    ORDER BY created_at DESC
-  `,
-    (err, rows) => {
-      if (err) {
-        return res.status(500).json({ error: "Failed to load submissions." });
-      }
-      return res.json({ submissions: rows });
-    }
-  );
+  try {
+    const store = readStore();
+    const submissions = [...store.submissions].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    return res.json({ submissions });
+  } catch (_error) {
+    return res.status(500).json({ error: "Failed to load submissions." });
+  }
 });
 
 app.get("/health", (_req, res) => {
@@ -129,33 +124,34 @@ app.get("/health", (_req, res) => {
 app.post("/api/submissions", (req, res) => {
   const { payload, location, error } = validatePayload(req.body);
   if (error) return res.status(400).json({ error });
+  try {
+    const store = readStore();
+    const nextId = store.lastId + 1;
+    const submission = {
+      id: nextId,
+      country: location.normalizedCountry,
+      institution: payload.institution,
+      challenge: payload.challenge,
+      youthRole: payload.youthRole,
+      youthSolution: payload.youthSolution,
+      supportNeeded: payload.supportNeeded,
+      oneWord: payload.oneWord,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      createdAt: new Date().toISOString(),
+    };
 
-  const stmt = db.prepare(`
-    INSERT INTO submissions
-    (country, institution, challenge, youth_role, youth_solution, support_needed, one_word, latitude, longitude)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+    store.lastId = nextId;
+    store.submissions.push(submission);
+    writeStore(store);
 
-  stmt.run(
-    location.normalizedCountry,
-    payload.institution,
-    payload.challenge,
-    payload.youthRole,
-    payload.youthSolution,
-    payload.supportNeeded,
-    payload.oneWord,
-    location.latitude,
-    location.longitude,
-    function onInsert(err) {
-      if (err) {
-        return res.status(500).json({ error: "Failed to save response." });
-      }
-      return res.json({
-        id: this.lastID,
-        message: "Response saved.",
-      });
-    }
-  );
+    return res.json({
+      id: nextId,
+      message: "Response saved.",
+    });
+  } catch (_error) {
+    return res.status(500).json({ error: "Failed to save response." });
+  }
 });
 
 app.listen(PORT, "0.0.0.0", () => {
