@@ -74,6 +74,7 @@ function resolveCountryCenter(inputCountry) {
 
 function validatePayload(body) {
   const payload = {
+    name: limitText(body.name, 100),
     country: limitText(body.country, 100),
     institution: limitText(body.institution, 140),
     challenge: limitText(body.challenge, 350),
@@ -84,6 +85,7 @@ function validatePayload(body) {
   };
 
   const required = [
+    "name",
     "country",
     "institution",
     "challenge",
@@ -122,6 +124,14 @@ app.get("/api/submissions", (_req, res) => {
   }
 });
 
+app.get("/api/countries", (_req, res) => {
+  const countryNames = countries
+    .map((country) => country.name?.common)
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  return res.json({ countries: countryNames });
+});
+
 app.get("/api/export", (_req, res) => {
   try {
     const store = readStore();
@@ -132,6 +142,7 @@ app.get("/api/export", (_req, res) => {
     const headers = [
       "id",
       "createdAt",
+      "name",
       "country",
       "institution",
       "challenge",
@@ -149,6 +160,7 @@ app.get("/api/export", (_req, res) => {
         [
           item.id,
           item.createdAt,
+          item.name,
           item.country,
           item.institution,
           item.challenge,
@@ -187,6 +199,7 @@ app.post("/api/submissions", (req, res) => {
     const nextId = store.lastId + 1;
     const submission = {
       id: nextId,
+      name: payload.name,
       country: location.normalizedCountry,
       institution: payload.institution,
       challenge: payload.challenge,
