@@ -32,6 +32,11 @@ function writeStore(store) {
   fs.writeFileSync(dataPath, JSON.stringify(store, null, 2), "utf8");
 }
 
+function csvCell(value) {
+  const safe = String(value ?? "").replace(/"/g, "\"\"");
+  return `"${safe}"`;
+}
+
 function normalizeText(value) {
   return String(value || "").trim();
 }
@@ -114,6 +119,59 @@ app.get("/api/submissions", (_req, res) => {
     return res.json({ submissions });
   } catch (_error) {
     return res.status(500).json({ error: "Failed to load submissions." });
+  }
+});
+
+app.get("/api/export", (_req, res) => {
+  try {
+    const store = readStore();
+    const submissions = [...store.submissions].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+
+    const headers = [
+      "id",
+      "createdAt",
+      "country",
+      "institution",
+      "challenge",
+      "youthRole",
+      "youthSolution",
+      "supportNeeded",
+      "oneWord",
+      "latitude",
+      "longitude",
+    ];
+
+    const lines = [headers.map(csvCell).join(",")];
+    for (const item of submissions) {
+      lines.push(
+        [
+          item.id,
+          item.createdAt,
+          item.country,
+          item.institution,
+          item.challenge,
+          item.youthRole,
+          item.youthSolution,
+          item.supportNeeded,
+          item.oneWord,
+          item.latitude,
+          item.longitude,
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+    }
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="youth-adaptation-submissions.csv"`
+    );
+    return res.send(lines.join("\n"));
+  } catch (_error) {
+    return res.status(500).json({ error: "Failed to export submissions." });
   }
 });
 
