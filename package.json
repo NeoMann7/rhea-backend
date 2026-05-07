@@ -1,0 +1,20 @@
+{
+  "name": "rhea",
+  "version": "1.0.0",
+  "description": "Global Youth Adaptation Map live demo prototype",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "sqlite3": "^6.0.1",
+    "world-countries": "^5.1.0"
+  }
+}
